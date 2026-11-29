@@ -193,9 +193,10 @@ function migrate(d){
   d.tx.forEach(t=>{if(t.type!=='tr'&&t.acc===undefined)t.acc='cash'});
   d.bills.forEach(b=>{if(b.cat==='Credit Card Bill'&&!b.card){const c=d.accs.find(a=>a.type==='card');if(c)b.card=c.id}});
   d.v=2;return d}
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.tx)return migrate(d)}catch(e){}return migrate(blank())}
+let curKey=KEY;
+function load(){try{const d=JSON.parse(localStorage.getItem(curKey));if(d&&d.tx)return migrate(d)}catch(e){}return migrate(blank())}
 let D=load();
-function save(skipCloud){try{D.updated=Date.now();localStorage.setItem(KEY,JSON.stringify(D))}catch(e){toast('Save nahi hua! Phone ki memory check karein')}if(!skipCloud)cloudPush()}
+function save(skipCloud){try{D.updated=Date.now();localStorage.setItem(curKey,JSON.stringify(D));touchUser()}catch(e){toast('Save nahi hua! Phone ki memory check karein')}if(!skipCloud)cloudPush()}
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,7)}
 
 /* ================= HELPERS ================= */
@@ -257,7 +258,7 @@ function render(){
   $('navIn').innerHTML=NAV.map(([t,i,l])=>`<button data-t="${t}" class="${tab===t?'on':''}" onclick="go('${t}')"><span>${i}</span>${l}</button>`).join('');
   const u=curUser(),both=u.ghar&&u.biz;
   $('modeSw').innerHTML=both?`<button class="${D.set.mode!=='biz'?'on':''}" onclick="setMode('ghar')">🏠 Ghar ka Khata</button><button class="${D.set.mode==='biz'?'on':''}" onclick="setMode('biz')">💼 Business / Investor</button>`:'';
-  let pb=$('prevBar');if(D.set.preview&&u.id!=='admin'){if(!pb){pb=document.createElement('div');pb.id='prevBar';pb.className='prevbar';document.body.prepend(pb)}pb.innerHTML=`👁 Preview: ${esc(u.name)} — <u onclick="endPreview()">Admin par wapis</u>`}else if(pb)pb.remove();
+  let pb=$('prevBar');if(viewing()){if(!pb){pb=document.createElement('div');pb.id='prevBar';pb.className='prevbar';document.body.prepend(pb)}pb.innerHTML=`👁 Aap ${esc(u.name)} ka khata dekh rahe hain — <u onclick="endPreview()">Admin par wapis</u>`}else if(pb)pb.remove();
   $('monthBar').style.display=['home','hisaab','bills','report','budget','bhome','bprofit','bpay','breport'].includes(tab)?'flex':'none';
   $('fab').style.display=['more','report','person','budget','zakat','stmt','networth','admin','breport','binvp'].includes(tab)?'none':'block';
   ({home:vHome,hisaab:vHisaab,udhaar:vUdhaar,committee:vCommittee,bills:vBills,more:vMore,report:vReport,person:vPerson,
@@ -897,10 +898,10 @@ function vMore(v){
     <label>📆 Mahina kis tareekh se shuru ho (salary ki tareekh)</label><select onchange="D.set.mStart=+this.value;save();cur=curPeriod();toast('Save ✓')">${Array.from({length:28},(_,i)=>i+1).map(d=>`<option value="${d}" ${mS()===d?'selected':''}>${d===1?'1 (aam mahina)':d+' tareekh se'}</option>`).join('')}</select>
     <label>App ka naam</label><div style="display:flex;gap:8px"><input id="sName" value="${esc(D.set.name||'')}" placeholder="My Account"><button class="btn" onclick="D.set.name=$('sName').value.trim()||'My Account';save();toast('Save ✓');render()">Save</button></div>
   </div>
-  <div class="card"><h3>🔒 PIN lock</h3>
-    <div class="m" style="font-size:13px">${D.set.pin?'PIN laga hua hai.':'Abhi koi PIN nahi.'}</div>
-    <input id="sPin" type="password" inputmode="numeric" maxlength="6" placeholder="Naya 4 digit PIN" style="margin-top:10px">
-    <div class="btns2" style="margin-top:10px"><button class="btn" onclick="setPin()">PIN lagayein</button>${D.set.pin?`<button class="btn light" style="color:var(--red)" onclick="if(confirm('PIN hata dein?')){D.set.pin='';save();render()}">PIN hatayein</button>`:''}</div></div>
+  <div class="card"><h3>🔒 Mera PIN</h3>
+    <div class="m" style="font-size:13px">👤 ${esc((loggedIn()||{}).name||'')} — login ke liye yahi PIN chalta hai.</div>
+    <input id="sPin" type="password" inputmode="numeric" maxlength="6" placeholder="Naya PIN (4 se 6 number)" style="margin-top:10px">
+    <button class="btn full" onclick="setPin()">PIN badlein</button></div>
   <div class="card"><h3>💾 Backup file</h3>
     <div class="m" style="font-size:13px">Ek extra hifazat. Mahine mein ek dafa download kar ke Google Drive par rakh lein.${last?'<br>Akhri backup: '+new Date(last).toLocaleString():''}</div>
     <button class="btn full g" onclick="backup()">⬇ Backup download karein</button>
@@ -930,7 +931,7 @@ function toggleNotif(){
   Notification.requestPermission().then(p=>{if(p==='granted'){D.set.notif=true;save();localStorage.removeItem('khata_notif_day');notifyOnce();toast('Notification on ✓')}else toast('Ijazat nahi mili');render()})}
 function addCat(t){const n=prompt('Nayi category:');if(n&&n.trim()){D.cats[t].push(n.trim());save();render()}}
 function delCat(t,i){{const _u=snapU();D.cats[t].splice(i,1);save();render();offerUndo(_u)}}
-function setPin(){const p=$('sPin').value.trim();if(!/^\d{4,6}$/.test(p))return toast('4 se 6 number ka PIN');D.set.pin=p;save();toast('PIN lag gaya ✓');render()}
+function setPin(){const p=$('sPin').value.trim();if(!/^\d{4,6}$/.test(p))return toast('4 se 6 number ka PIN');const me=loggedIn();if(viewing())return toast('Pehle Admin par wapis jayein');if(U.users.some(x=>x.id!==me.id&&x.pin===p))return toast('Ye PIN kisi aur ka hai, doosra rakhein');me.pin=p;saveU();toast('PIN badal gaya ✓');render()}
 function backup(){const blob=new Blob([JSON.stringify(D,null,1)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='khata-backup-'+today()+'.json';a.click();localStorage.setItem(KEY+'_lastbackup',new Date().toISOString());toast('Backup download ✓');setTimeout(render,300)}
 function restore(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(!d.tx)throw 0;if(!confirm('Abhi wala data hata kar backup wala data lagayein?'))return;D=migrate(d);save();toast('Data wapis aa gaya ✓');tab='home';render()}catch(e){alert('Ye sahi backup file nahi hai')}};r.readAsText(f);inp.value=''}
 function wipe(){if(confirm('Kya aap waqai SAARA data delete karna chahte hain?')&&prompt('Pakka karne ke liye DELETE likhein')==='DELETE'){D=migrate(blank());save();tab='home';render()}}
@@ -1099,26 +1100,76 @@ async function excel30(){
   catch(e){const csv='﻿'+ent.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=fn+'.csv';a.click();toast('Internet nahi — CSV file di hai')}}
 
 /* ================= USERS / ADMIN (demo, is phone tak) ================= */
-function curUser(){return D.users.find(u=>u.id===D.set.curUser)||D.users[0]}
+/* ---- users store (is phone par, har user ka alag data + PIN) ---- */
+const UKEY='khata_users_v1';
+function loadU(){try{const u=JSON.parse(localStorage.getItem(UKEY));if(u&&u.users&&u.users.length)return u}catch(e){}
+  let old=null;try{old=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+  return{users:[{id:'admin',name:'Admin',phone:'',pin:'0000',admin:true,ghar:true,biz:true,last:0},{id:'main',name:'Main User',phone:'',pin:(old&&old.set&&old.set.pin)||'1234',ghar:true,biz:true,last:0}]}}
+let U=loadU();function saveU(){try{localStorage.setItem(UKEY,JSON.stringify(U))}catch(e){}}saveU();
+function dataKey(id){return id==='main'?KEY:KEY+'_'+id}
+function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+function loggedIn(){return U.users.find(u=>u.id===ss('khata_uid'))||null}
+function viewing(){return ss('khata_view')}
+function curUser(){return U.users.find(u=>u.id===(viewing()||ss('khata_uid')))||U.users[0]}
+let _tch=0;function touchUser(){const u=loggedIn();if(!u||viewing())return;if(Date.now()-_tch<60000)return;_tch=Date.now();u.last=Date.now();saveU()}
+function enterUser(uid,view){ss('khata_uid',uid);ss('khata_view',view||null);const u=U.users.find(x=>x.id===uid);
+  curKey=dataKey(view||uid);D=load();if(!view){u.last=Date.now();u.logins=(u.logins||0)+1;saveU()}
+  stack=[];const vu=curUser();D.set.mode=vu.ghar?(D.set.mode||'ghar'):'biz';tab=(u.admin&&!view)?'admin':(D.set.mode==='biz'?'bhome':'home');cur=curPeriod();
+  const l=$('loginBox2');if(l)l.remove();runRecurring();render();notifyOnce()}
+let _fails=0,_waitTill=0;
+function loginScreen2(){if($('loginBox2'))return;const l=document.createElement('div');l.className='lock';l.id='loginBox2';
+  l.innerHTML=`<div style="font-size:44px">📒</div><h2 style="margin:8px 0 2px">My Account</h2><div style="opacity:.85;margin-bottom:8px">Apna naam chunein aur PIN likhein</div>
+  <select id="lgU" style="max-width:260px">${U.users.slice().sort((x,y)=>(x.admin?1:0)-(y.admin?1:0)).map(u=>`<option value="${u.id}">${u.admin?'👑 ':''}${esc(u.name)}</option>`).join('')}</select>
+  <input id="lgPin" class="pin" type="password" inputmode="numeric" maxlength="6" placeholder="PIN">
+  <button class="btn" style="background:#fff;color:var(--pri);margin-top:14px;width:260px" id="lgGo">Login</button><div id="lgMsg" style="margin-top:10px;min-height:20px"></div>`;
+  document.body.appendChild(l);try{const last=localStorage.getItem('khata_lastuser');if(last&&U.users.some(u=>u.id===last))$('lgU').value=last}catch(e){}
+  setTimeout(()=>$('lgPin').focus(),150);
+  const go=()=>{if(Date.now()<_waitTill)return $('lgMsg').textContent='⏳ '+Math.ceil((_waitTill-Date.now())/1000)+' second ruk kar dobara';
+    const u=U.users.find(x=>x.id===$('lgU').value),p=$('lgPin').value;
+    if(u&&p===u.pin){_fails=0;try{localStorage.setItem('khata_lastuser',u.id)}catch(e){}enterUser(u.id)}
+    else{_fails++;$('lgPin').value='';$('lgMsg').textContent='❌ PIN ghalat hai';if(_fails>=5){_waitTill=Date.now()+30000;_fails=0;$('lgMsg').textContent='⏳ 5 dafa ghalat — 30 second ruk jayein'}}};
+  $('lgGo').onclick=go;$('lgPin').onkeydown=e=>{if(e.key==='Enter')go()};
+  $('lgPin').oninput=()=>{const u=U.users.find(x=>x.id===$('lgU').value);if(u&&$('lgPin').value.length===u.pin.length)go()}}
 function fixMode(){const u=curUser();if(D.set.mode==='biz'&&!u.biz)D.set.mode='ghar';if(D.set.mode!=='biz'&&!u.ghar&&u.biz)D.set.mode='biz';
-  const bizTabs=['bhome','bprofit','binv','binvp','bpay','breport'];if(D.set.mode==='biz'&&!bizTabs.includes(tab)&&!['more','admin'].includes(tab))tab='bhome';if(D.set.mode!=='biz'&&bizTabs.includes(tab))tab='home'}
+  const bizTabs=['bhome','bprofit','binv','binvp','bpay','breport'];if(D.set.mode==='biz'&&!bizTabs.includes(tab)&&!['more','admin'].includes(tab))tab='bhome';if(D.set.mode!=='biz'&&bizTabs.includes(tab))tab='home';
+  if(tab==='admin'&&!(loggedIn()||{}).admin)tab='home'}
 function setMode(m){D.set.mode=m;save();stack=[];tab=m==='biz'?'bhome':'home';window.scrollTo(0,0);render()}
-function adminOpen(){const p=prompt('Admin PIN likhein (demo: 0000)');if(p===null)return;if(p!==(D.set.adminPin||'0000'))return toast('Ghalat PIN');stack=[];tab='admin';render()}
-function endPreview(){D.set.preview=false;D.set.curUser='admin';save();tab='admin';render()}
+function adminOpen(){const me=loggedIn();if(!me||!me.admin)return;if(viewing())return endPreview();stack=[];tab='admin';render()}
+function endPreview(){enterUser(ss('khata_uid'));tab='admin';render()}
+function agoTxt(t){if(!t)return'<span class="r">Kabhi login nahi kiya</span>';const m=(Date.now()-t)/6e4;if(m<5)return'<span class="g">🟢 Abhi istemal kar raha hai</span>';
+  const d=new Date(t),hm=d.toLocaleTimeString('en-PK',{hour:'numeric',minute:'2-digit'});const days=Math.floor((new Date(today()+'T00:00:00')-new Date(d.getFullYear(),d.getMonth(),d.getDate()))/864e5);
+  return days===0?'Aaj '+hm:days===1?'Kal '+hm:`<span class="${days>=7?'r':'a'}">${days} din pehle</span>`}
+function userData(u){try{const d=JSON.parse(localStorage.getItem(dataKey(u.id)));return d||{}}catch(e){return{}}}
 function vAdmin(v){
-  v.innerHTML=`<div class="card"><h3>👑 Admin — users aur ijazat</h3>
-  <div class="hint" style="margin-bottom:6px">Har user ke liye tick karein ke use kaunsa hissa nazar aaye. "Dekhein" daba kar us user ki nazar se app dekh sakte hain.</div>
-  ${D.users.map(u=>`<div class="row"><div class="av">${u.id==='admin'?'👑':esc(u.name[0]||'?').toUpperCase()}</div><div class="grow"><div class="t">${esc(u.name)}</div>
-    <div style="display:flex;gap:14px;margin-top:6px;font-size:13px"><label style="margin:0;display:flex;gap:5px;align-items:center;color:var(--ink)"><input type="checkbox" style="width:18px;height:18px" ${u.ghar?'checked':''} ${u.id==='admin'?'disabled':''} onchange="userFlag('${u.id}','ghar',this.checked)"> 🏠 Ghar</label>
-    <label style="margin:0;display:flex;gap:5px;align-items:center;color:var(--ink)"><input type="checkbox" style="width:18px;height:18px" ${u.biz?'checked':''} ${u.id==='admin'?'disabled':''} onchange="userFlag('${u.id}','biz',this.checked)"> 💼 Business</label></div></div>
-    ${u.id!=='admin'?`<div style="display:flex;flex-direction:column;gap:6px"><button class="btn sm light" onclick="previewUser('${u.id}')">👁 Dekhein</button><button class="btn sm light" style="color:var(--red)" onclick="delUser('${u.id}')">🗑</button></div>`:''}</div>`).join('')}
-  <div style="display:flex;gap:8px;margin-top:12px"><input id="nuName" placeholder="Naye user ka naam"><button class="btn" onclick="addUser()">＋ Add</button></div></div>
-  <div class="card"><h3>🔑 Admin PIN</h3><div style="display:flex;gap:8px"><input id="adPin" type="password" inputmode="numeric" maxlength="6" placeholder="Naya admin PIN"><button class="btn" onclick="const v=$('adPin').value.trim();if(!/^\\d{4,6}$/.test(v))return toast('4 se 6 number');D.set.adminPin=v;save();toast('Admin PIN badal gaya ✓')">Save</button></div></div>
-  <div class="alert"><span>ℹ️</span><span style="font-size:13px">Ye demo hai: abhi users isi phone par hain. Supabase lagne ke baad har user apne login se aayega aur admin ki ticks us ke phone par khud lag jayengi.</span></div>`}
-function userFlag(id,k,v){const u=D.users.find(x=>x.id===id);u[k]=v;if(!u.ghar&&!u.biz){u[k]=true;toast('Kam az kam ek hissa zaroori hai')}save();render()}
-function addUser(){const n=$('nuName').value.trim();if(!n)return toast('Naam likhein');D.users.push({id:uid(),name:n,ghar:true,biz:false});save();render()}
-function delUser(id){const _u=snapU();D.users=D.users.filter(x=>x.id!==id);save();render();offerUndo(_u)}
-function previewUser(id){D.set.curUser=id;D.set.preview=true;save();const u=curUser();D.set.mode=u.ghar?'ghar':'biz';stack=[];tab=u.ghar?'home':'bhome';save();window.scrollTo(0,0);render();toast('Ab aap '+u.name+' ki nazar se dekh rahe hain')}
+  const me=loggedIn();
+  v.innerHTML=`<div class="card"><h3>👑 Admin — users</h3>
+  <div class="hint" style="margin-bottom:6px">Har user ka apna PIN aur apna alag data hai. Tick se Ghar / Business ya dono ki ijazat dein. "Dekhein" se us ka khata dekh sakte hain.</div>
+  ${U.users.map(u=>{const d=userData(u),n=(d.tx||[]).length+((d.biz||{}).profits||[]).length;return `<div class="row" style="align-items:flex-start"><div class="av">${u.admin?'👑':esc(u.name[0]||'?').toUpperCase()}</div><div class="grow">
+    <div class="t">${esc(u.name)}${u.id===me.id?' <span class="pill">aap</span>':''}</div>
+    <div class="s">${u.phone?esc(u.phone)+' · ':''}PIN: •••• · ${n} entries</div>
+    <div class="s" style="margin-top:3px">Akhri login: ${u.id===me.id?'<span class="g">🟢 Abhi</span>':agoTxt(u.last)}${u.logins?' · '+u.logins+' dafa':''}</div>
+    <div style="display:flex;gap:14px;margin-top:6px;font-size:13px"><label style="margin:0;display:flex;gap:5px;align-items:center;color:var(--ink)"><input type="checkbox" style="width:18px;height:18px" ${u.ghar?'checked':''} onchange="userFlag('${u.id}','ghar',this.checked)"> 🏠 Ghar</label>
+    <label style="margin:0;display:flex;gap:5px;align-items:center;color:var(--ink)"><input type="checkbox" style="width:18px;height:18px" ${u.biz?'checked':''} onchange="userFlag('${u.id}','biz',this.checked)"> 💼 Business</label></div></div>
+    <div style="display:flex;flex-direction:column;gap:6px">${u.id!==me.id?`<button class="btn sm light" onclick="previewUser('${u.id}')">👁 Dekhein</button>`:''}<button class="btn sm light" onclick="userEdit('${u.id}')">✏️</button>${!u.admin?`<button class="btn sm light" style="color:var(--red)" onclick="delUser('${u.id}')">🗑</button>`:''}</div></div>`}).join('')}
+  <button class="btn full" onclick="userEdit()">＋ Naya user banayein</button></div>
+  <div class="alert"><span>ℹ️</span><span style="font-size:13px">Abhi ye sab isi phone par hai. Supabase lagne ke baad har user apne phone se login karega, aur yahan us ka "akhri login" asal waqt ke sath aayega.</span></div>`}
+function userEdit(id){const u=id?U.users.find(x=>x.id===id):{name:'',phone:'',pin:'',ghar:true,biz:false};
+  sheet(`<h2>${id?'User badlein':'Naya user'}<button class="x" onclick="closeM()">✕</button></h2>
+  <label>Naam</label><input id="ueN" value="${esc(u.name)}" placeholder="Maslan: Ahmed (client)">
+  <label>Mobile (zaroori nahi)</label><input id="ueP" type="tel" value="${esc(u.phone||'')}">
+  <label>${id?'Naya PIN (khali chhorein to wahi rahega)':'PIN (4 se 6 number)'}</label><input id="ueK" type="password" inputmode="numeric" maxlength="6">
+  <div style="display:flex;gap:16px;margin-top:12px"><label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="ueG" style="width:20px;height:20px" ${u.ghar?'checked':''}> 🏠 Ghar ka Khata</label>
+  <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="ueB" style="width:20px;height:20px" ${u.biz?'checked':''}> 💼 Business</label></div>
+  <button class="btn full" id="ueS">Save karein</button>`);
+  $('ueS').onclick=()=>{const n=$('ueN').value.trim(),k=$('ueK').value.trim(),g=$('ueG').checked,b=$('ueB').checked;
+    if(!n)return toast('Naam likhein');if((!id||k)&&!/^\d{4,6}$/.test(k))return toast('PIN 4 se 6 number ka');if(!g&&!b)return toast('Kam az kam ek hissa tick karein');
+    if(k&&U.users.some(x=>x.id!==id&&x.pin===k))return toast('Ye PIN kisi aur user ka hai, doosra rakhein');
+    if(id){u.name=n;u.phone=$('ueP').value.trim();if(k)u.pin=k;u.ghar=g;u.biz=b}else U.users.push({id:uid(),name:n,phone:$('ueP').value.trim(),pin:k,ghar:g,biz:b,last:0});
+    saveU();closeM();toast('User save ✓');render()}}
+function userFlag(id,k,v){const u=U.users.find(x=>x.id===id);u[k]=v;if(!u.ghar&&!u.biz){u[k]=true;toast('Kam az kam ek hissa zaroori hai')}saveU();render()}
+function delUser(id){const u=U.users.find(x=>x.id===id);if(!confirm(u.name+' ko hata dein? (Is ka data phone mein mehfooz rahega)'))return;const snap=JSON.stringify(U);U.users=U.users.filter(x=>x.id!==id);saveU();render();
+  toastUndo('User hata diya',()=>{U=JSON.parse(snap);saveU();render()})}
+function previewUser(id){const u=U.users.find(x=>x.id===id);enterUser(ss('khata_uid'),id);window.scrollTo(0,0);toast('Ab aap '+u.name+' ka khata dekh rahe hain')}
 
 /* ================= BUSINESS / INVESTOR KHATA ================= */
 const B=()=>D.biz;
@@ -1835,17 +1886,14 @@ function openDrawer(){
   const w=document.createElement('div');w.id='drw';
   w.innerHTML=`<div class="drw-bg" onclick="closeDrawer()"></div><div class="drw">
     <div class="drw-top"><div class="av">📒</div><div style="font-weight:700;font-size:18px">${esc(D.set.name||'My Account')}</div>
-      <div style="font-size:12px;opacity:.85;margin-top:2px">${user?esc(user.email):'Data is phone mein'}</div></div>
+      <div style="font-size:12px;opacity:.85;margin-top:2px">👤 ${esc((loggedIn()||{}).name||'')}${viewing()?' → '+esc(curUser().name):''}</div></div>
     <div class="drw-list">${drawerList().map(([h,items])=>`<div class="drw-sec">${h}</div>`+items.map(([t,ic,l])=>`<button class="${tab===t?'on':''}" onclick="closeDrawer();stack=[];tab='${t}';window.scrollTo(0,0);render()"><span>${ic}</span>${l}</button>`).join('')).join('')}
-      ${!D.set.preview||curUser().id==='admin'?`<button onclick="closeDrawer();adminOpen()"><span>👑</span>Admin</button>`:''}
+      ${(loggedIn()||{}).admin?`<button onclick="closeDrawer();adminOpen()"><span>👑</span>${viewing()?'Admin par wapis':'Admin'}</button>`:''}
       <button onclick="closeDrawer();D.set.dark=!D.set.dark;save();render()"><span>${D.set.dark?'☀️':'🌙'}</span>${D.set.dark?'Light mode':'Dark mode'}</button></div>
     <div class="drw-out"><button onclick="closeDrawer();doLogout()">⎋ Logout</button></div></div>`;
   document.body.appendChild(w);requestAnimationFrame(()=>w.querySelectorAll('.drw-bg,.drw').forEach(e=>e.classList.add('show')))}
 function closeDrawer(){const w=$('drw');if(!w)return;w.querySelectorAll('.drw-bg,.drw').forEach(e=>e.classList.remove('show'));setTimeout(()=>w.remove(),220)}
-function doLogout(){try{sessionStorage.removeItem('khata_unlocked')}catch(e){}
-  if(sb&&user)return logout();
-  if(D.set.pin){lockScreen();return}
-  if(confirm('Logout ke liye pehle PIN lagana zaroori hai, taake app band ho kar sirf PIN se khule. Abhi PIN lagayein?')){tab='more';render();setTimeout(()=>{const i=$('sPin');i&&(i.scrollIntoView({block:'center'}),i.focus())},200)}}
+function doLogout(){if(sb&&user)return logout();ss('khata_uid',null);ss('khata_view',null);curKey=KEY;$('view').innerHTML='';loginScreen2()}
 
 /* ================= MODAL / LOCK ================= */
 function sheet(html){$('modal').innerHTML=`<div class="sheet-bg" onclick="if(event.target===this)closeM()"><div class="sheet">${html}</div></div>`}
@@ -1858,9 +1906,8 @@ function lockScreen(){try{if(sessionStorage.getItem('khata_unlocked')==='1')retu
 }
 
 /* ================= START ================= */
-function afterLogin(){setCloud(cloud.st==='busy'?'busy':'ok');if(D.set.pin)lockScreen();runRecurring();render();notifyOnce()}
+function afterLogin(){setCloud(cloud.st==='busy'?'busy':'ok');const me=loggedIn();if(me)enterUser(me.id,viewing());else{loginScreen2()}}
 async function start(){
-  render();
   if(cloudOn()){
     try{
       await new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';s.onload=res;s.onerror=rej;document.head.appendChild(s)});
