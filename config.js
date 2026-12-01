@@ -3,5 +3,7 @@
 // key: Supabase > Project Settings > API Keys > Publishable key (anon). Secret key YAHAN KABHI NA LIKHEIN.
 window.KHATA_CFG = {
   url: '',
-  key: ''
+  key: '',
+  // Admin password ka SHA-256 hash. Khali = default (admin123)
+  adminHash: ''
 };
